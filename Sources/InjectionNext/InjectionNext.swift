@@ -670,44 +670,64 @@ open class InjectionNext: SimpleSocket {
                 loader.sweeper.sweepAndRunTests(image: image, classes: classes)
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(10)) {
                     NotificationCenter.default.removeObserver(acknowledgement)
-                    let managedPatch = URL(fileURLWithPath: dylib)
-                        .lastPathComponent.contains("swift_sim_dynamic")
-                    let strategyMatches = prepared?["refresh_strategy"] as? String != "preserve-state-v1"
-                        || (refreshStrategy == "preserve-state-v1" && refreshBindingMatches)
-                    let refreshAcknowledged = refreshRevision != nil && strategyMatches
-                    let coverage = replacementProof?.evaluate(captures: callbackCaptures, imagePath: image.imagePath, swiftCount: dynamicReplacements)
-                    let expectedImage = URL(fileURLWithPath: dylib).standardizedFileURL.resolvingSymlinksInPath().path
-                    let actualImage = URL(fileURLWithPath: image.imagePath).standardizedFileURL.resolvingSymlinksInPath().path
-                    let applied = replacementProof != nil
-                        ? coverage?["complete_replacement_coverage"] as? Bool == true && expectedImage == actualImage
-                        : managedPatch ? dynamicReplacements > 0 : true
-                    let revisionAdvanced = replacementProof == nil || (refreshRevision ?? 0) > (PreparedReplacementProof.integer(prepared?["baseline_revision"]) ?? 0)
-                    let succeeded = applied && (!(managedPatch || replacementProof != nil) || refreshAcknowledged) && revisionAdvanced
-                    var report: [String: Any] = [
-                        "succeeded": succeeded,
-                        "applied": applied,
-                        "new_classes": classes.new.count,
-                        "objc_categories": objcCategories,
-                        "dynamic_replacements": dynamicReplacements,
-                        "refresh_acknowledged": refreshAcknowledged,
-                        "revision": refreshRevision ?? 0, "refresh_strategy": refreshStrategy ?? "remount"
-                    ]
-                    if let coverage {
-                        report.merge(coverage, uniquingKeysWith: { _, latest in latest })
-                        report["admission"] = succeeded ? "applied" : "uncertain-after-load"
-                        report["state_uncertain"] = !succeeded
+                    let acknowledgedRevision = refreshRevision, acknowledgedStrategy = refreshStrategy
+                    let acknowledgedBinding = refreshBindingMatches
+                    let publishReport: ([String: Any]?) -> Void = { coverage in
+                        let managedPatch = URL(fileURLWithPath: dylib)
+                            .lastPathComponent.contains("swift_sim_dynamic")
+                        let strategyMatches = prepared?["refresh_strategy"] as? String != "preserve-state-v1"
+                            || (acknowledgedStrategy == "preserve-state-v1" && acknowledgedBinding)
+                        let refreshAcknowledged = acknowledgedRevision != nil && strategyMatches
+                        let expectedImage = URL(fileURLWithPath: dylib).standardizedFileURL.resolvingSymlinksInPath().path
+                        let actualImage = URL(fileURLWithPath: image.imagePath).standardizedFileURL.resolvingSymlinksInPath().path
+                        let applied = replacementProof != nil
+                            ? coverage?["complete_replacement_coverage"] as? Bool == true && expectedImage == actualImage
+                            : managedPatch ? dynamicReplacements > 0 : true
+                        let revisionAdvanced = replacementProof == nil || (acknowledgedRevision ?? 0) > (PreparedReplacementProof.integer(prepared?["baseline_revision"]) ?? 0)
+                        let succeeded = applied && (!(managedPatch || replacementProof != nil) || refreshAcknowledged) && revisionAdvanced
+                        var report: [String: Any] = [
+                            "succeeded": succeeded,
+                            "applied": applied,
+                            "new_classes": classes.new.count,
+                            "objc_categories": objcCategories,
+                            "dynamic_replacements": dynamicReplacements,
+                            "refresh_acknowledged": refreshAcknowledged,
+                            "revision": acknowledgedRevision ?? 0, "refresh_strategy": acknowledgedStrategy ?? "remount"
+                        ]
+                        if let coverage {
+                            report.merge(coverage, uniquingKeysWith: { _, latest in latest })
+                            report["admission"] = succeeded ? "applied" : "uncertain-after-load"
+                            report["state_uncertain"] = !succeeded
+                        }
+                        if !applied { report["error_code"] = replacementProof == nil ? "PREPARED_DYNAMIC_REPLACEMENTS_MISSING" : "PREPARED_REPLACEMENT_COVERAGE_UNPROVEN" }
+                        else if !refreshAcknowledged { report["error_code"] = "PREPARED_REFRESH_UNCONFIRMED" }
+                        else if !revisionAdvanced { report["error_code"] = "PREPARED_REVISION_UNCONFIRMED" }
+                        let data = try? JSONSerialization.data(withJSONObject: report)
+                        let json = data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                        defer { Self.applyGate.signal() }
+                        if succeeded {
+                            self.log("Live patch applied")
+                        } else {
+                            let error = report["error_code"] as? String ?? "unconfirmed"
+                            let inventory = report["objc_inventory"] as? String ?? "unavailable"
+                            self.log("Live patch rejected: \(error) (Objective-C inventory: \(inventory))")
+                        }
+                        if let prepared {
+                            PreparedDeliveryLedger.shared.finish(request: prepared, identity: self.clientIdentity(), report: report)
+                        } else {
+                            self.sendResponse(.patchResult, with: json)
+                        }
                     }
-                    if !applied { report["error_code"] = replacementProof == nil ? "PREPARED_DYNAMIC_REPLACEMENTS_MISSING" : "PREPARED_REPLACEMENT_COVERAGE_UNPROVEN" }
-                    else if !refreshAcknowledged { report["error_code"] = "PREPARED_REFRESH_UNCONFIRMED" }
-                    else if !revisionAdvanced { report["error_code"] = "PREPARED_REVISION_UNCONFIRMED" }
-                    let data = try? JSONSerialization.data(withJSONObject: report)
-                    let json = data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                    defer { Self.applyGate.signal() }
-                    self.log(succeeded ? "Live patch applied" : "Live patch rejected")
-                    if let prepared {
-                        PreparedDeliveryLedger.shared.finish(request: prepared, identity: self.clientIdentity(), report: report)
+                    if let replacementProof {
+                        let captures = callbackCaptures
+                        // The sweep can install more methods from this image.
+                        // Inspect after it and keep the apply gate through publication.
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            publishReport(replacementProof.evaluate(captures: captures, imagePath: image.imagePath,
+                                                                       swiftCount: dynamicReplacements))
+                        }
                     } else {
-                        self.sendResponse(.patchResult, with: json)
+                        publishReport(nil)
                     }
                 }
             } else {

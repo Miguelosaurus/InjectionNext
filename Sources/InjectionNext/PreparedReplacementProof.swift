@@ -32,7 +32,7 @@ struct PreparedReplacementProof {
         let bytes = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
         return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
-    enum Failure: Error { case invalidContract, missingClass, inheritedOrMissingSelector, encodingMismatch, replacementAlreadyPresent, inspectionLimit }
+    enum Failure: Error { case invalidContract, missingClass, inheritedOrMissingSelector, encodingMismatch, replacementAlreadyPresent, inspectionLimit, inventory(String) }
 
     static func parse(_ value: Any?) throws -> PreparedReplacementProof? {
         guard let value else { return nil }
@@ -135,14 +135,26 @@ struct PreparedReplacementProof {
             proof["encoding_matches"] = encodingMatches
             proofs.append(proof)
         }
-        let actual = try? Self.methodsOwned(byImage: expectedPath)
+        let inventory: String
+        let actual: Set<String>?
+        do {
+            let methods = try Self.methodsOwned(byImage: expectedPath)
+            actual = methods
+            inventory = methods == validKeys ? "matched" : "unexpected-methods"
+        } catch Failure.inventory(let reason) {
+            actual = nil
+            inventory = reason
+        } catch {
+            actual = nil
+            inventory = "image-inspection-failed"
+        }
         let complete = swiftCount == swiftReplacements && captures.count == callbacks.count
             && proofs.count == callbacks.count && validKeys.count == callbacks.count * 2
             && actual == validKeys
         let objcCount = proofs.filter { $0["verified"] as? Bool == true }.count
         return ["replacement_proof_version": 3, "coverage_digest": digest,
                 "expected_swift_replacements": swiftReplacements, "dynamic_replacements": swiftCount,
-                "objc_replacements": objcCount, "objc_callback_proofs": proofs,
+                "objc_replacements": objcCount, "objc_callback_proofs": proofs, "objc_inventory": inventory,
                 "represented_replacements": swiftCount + objcCount,
                 "complete_replacement_coverage": complete]
     }
@@ -191,55 +203,17 @@ struct PreparedReplacementProof {
             }
         }
         guard let imageBase else { throw Failure.inspectionLimit }
-        var count: UInt32 = 0
-        guard let classes = objc_copyClassList(&count) else { throw Failure.inspectionLimit }
-        defer { free(UnsafeMutableRawPointer(classes)) }
-        guard count <= 100_000 else { throw Failure.inspectionLimit }
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "object_getClass") else { throw Failure.inspectionLimit }
-        let rawObjectGetClass = unsafeBitCast(symbol, to: (@convention(c) (UnsafeRawPointer) -> UnsafeRawPointer?).self)
+        let ranges = executableRanges.map { SwiftSimPreparedCodeRange(first: $0.lowerBound, limit: $0.upperBound) }
         var output = Set<String>()
-        var inspectedMethods = 0
-        let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
-        for index in 0..<Int(count) {
-            // The imported autoreleasing Class array subscript performs a Swift
-            // dynamic cast, which sends +class to runtime-only root classes
-            // (e.g. __NSGenericDeallocHandler) and can abort. Class pointers
-            // from this runtime API are already typed; read their raw storage.
-            guard DispatchTime.now().uptimeNanoseconds <= deadline else { throw Failure.inspectionLimit }
-            let pointer = UnsafeRawPointer(classes).assumingMemoryBound(to: UnsafeRawPointer.self)[index]
-            let type: AnyClass = unsafeBitCast(pointer, to: AnyClass.self)
-            // object_getClass's Swift Any bridge retains/releases a class
-            // object; runtime-only roots need not implement NSObject ownership.
-            // Use the C pointer ABI directly, without sending any messages.
-            guard let metaPointer = rawObjectGetClass(pointer) else { throw Failure.inspectionLimit }
-            let metaclass: AnyClass = unsafeBitCast(metaPointer, to: AnyClass.self)
-            let inspections: [(AnyClass, Bool)] = [(type, false), (metaclass, true)]
-            for inspection in inspections {
-                let inspected: AnyClass = inspection.0
-                let isMeta = inspection.1
-                var methodCount: UInt32 = 0
-                guard let methods = class_copyMethodList(inspected, &methodCount) else { continue }
-                defer { free(methods) }
-                guard methodCount <= 16_384 else { throw Failure.inspectionLimit }
-                inspectedMethods += Int(methodCount)
-                guard inspectedMethods <= 2_000_000 else { throw Failure.inspectionLimit }
-                for methodIndex in 0..<Int(methodCount) {
-                    let method = methods[methodIndex]
-                    let implementationAddress = address(method_getImplementation(method))
-                    guard let implementation = UnsafeRawPointer(bitPattern: implementationAddress) else { continue }
-                    // Most methods belong to the OS. dladdr symbol lookup for
-                    // every OS IMP can take seconds; mapped executable ranges
-                    // cheaply exclude them before exact image-base validation.
-                    guard executableRanges.contains(where: { $0.contains(implementationAddress) }) else { continue }
-                    var info = Dl_info()
-                    if dladdr(implementation, &info) != 0,
-                       info.dli_fbase == imageBase {
-                        guard !isMeta else { throw Failure.inspectionLimit }
-                        output.insert(String(cString: class_getName(type)) + "\u{0}" + NSStringFromSelector(method_getName(method)))
-                    }
-                }
+        let failure = withUnsafeMutablePointer(to: &output) { target in
+            ranges.withUnsafeBufferPointer { buffer in
+                SwiftSimPreparedScanMethods(buffer.baseAddress!, buffer.count, imageBase, { type, selector, context in
+                    context.assumingMemoryBound(to: Set<String>.self).pointee.insert(
+                        String(cString: type) + "\u{0}" + String(cString: selector))
+                }, UnsafeMutableRawPointer(target))
             }
         }
+        if let failure { throw Failure.inventory(String(cString: failure)) }
         return output
     }
     private static func codeRanges(header: UnsafePointer<mach_header>, slide: Int) throws -> [Range<UInt>] {

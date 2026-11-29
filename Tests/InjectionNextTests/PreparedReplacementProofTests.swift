@@ -96,6 +96,33 @@ final class PreparedReplacementProofTests: XCTestCase {
             let proof = try XCTUnwrap(PreparedReplacementProof.parse(contract([item], swift: 0)))
             XCTAssertThrowsError(try proof.capture(), "\(key)=\(value) must fail before load")
         }
+        let swiftOnly = root.appendingPathComponent("SwiftOnly.swift")
+        try """
+        import ReceiptCallbackBaseline
+        @_dynamicReplacement(for: swiftValue())
+        private func updatedSwiftValue() -> Int { 43 }
+        @_cdecl("preparedProofLateMethod")
+        public func lateMethod(_ instance: UnsafeRawPointer, _ selector: UnsafeRawPointer) {}
+        """.write(to: swiftOnly, atomically: true, encoding: .utf8)
+        let swiftLibrary = root.appendingPathComponent("swift-only.dylib")
+        let swiftProof = try XCTUnwrap(PreparedReplacementProof.parse(contract()))
+        try compile(["-emit-library", "-module-name", "ReceiptSwiftOnly", "-I", root.path, "-L", root.path,
+                     "-lReceiptCallbackBaseline", swiftOnly.path, "-o", swiftLibrary.path])
+        let swiftImage = try XCTUnwrap(DLKit.load(dylib: swiftLibrary.path))
+        let count = PreparedPatchEvidence.dynamicReplacementCount(in: swiftImage)
+        let swiftReceipt = swiftProof.evaluate(captures: [], imagePath: swiftImage.imagePath, swiftCount: count)
+        XCTAssertEqual(swiftReceipt["objc_inventory"] as? String, "matched")
+        XCTAssertTrue(swiftProof.validatesSuccessfulReport(swiftReceipt))
+        // Model a sweep installing an implementation after dlopen. The image
+        // was clean at load time, but only post-mutation coverage is valid.
+        let swiftHandle = try XCTUnwrap(dlopen(swiftLibrary.path, RTLD_NOW))
+        let lateMethod = try XCTUnwrap(dlsym(swiftHandle, "preparedProofLateMethod"))
+        XCTAssertTrue(class_addMethod(type(of: object), NSSelectorFromString("preparedProofLate"),
+                                      unsafeBitCast(lateMethod, to: IMP.self), "v@:"))
+        let swept = swiftProof.evaluate(captures: [], imagePath: swiftImage.imagePath, swiftCount: count)
+        XCTAssertEqual(swept["objc_inventory"] as? String, "unexpected-methods")
+        XCTAssertFalse(swiftProof.validatesSuccessfulReport(swept))
+
         for generation in 1...5 {
             let offset = generation == 5 ? 1 : generation * 100
             let alias = "patch_\(generation):"
@@ -125,6 +152,8 @@ final class PreparedReplacementProofTests: XCTestCase {
             let receipt = proof.evaluate(captures: captures, imagePath: image.imagePath, swiftCount: actualSwift)
             XCTAssertEqual(receipt["complete_replacement_coverage"] as? Bool, (generation <= 2 || generation == 5))
             XCTAssertEqual(proof.validatesSuccessfulReport(receipt), (generation <= 2 || generation == 5))
+            if generation == 3 { XCTAssertEqual(receipt["objc_inventory"] as? String, "unexpected-methods") }
+            if generation == 4 { XCTAssertEqual(receipt["objc_inventory"] as? String, "undeclared-class-method") }
             XCTAssertFalse(proof.evaluate(captures: captures, imagePath: baseLibrary.path, swiftCount: swiftCount)["complete_replacement_coverage"] as! Bool, "wrong loaded image cannot prove ownership")
             XCTAssertFalse(proof.evaluate(captures: captures, imagePath: image.imagePath, swiftCount: swiftCount + 1)["complete_replacement_coverage"] as! Bool)
             XCTAssertFalse(proof.evaluate(captures: [], imagePath: image.imagePath, swiftCount: swiftCount)["complete_replacement_coverage"] as! Bool)
