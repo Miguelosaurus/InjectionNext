@@ -55,6 +55,68 @@ final class PreparedDeliveryFeedbackTests: XCTestCase {
         XCTAssertEqual(DeliveryPreparing.parse("\(id):1500:4")?.estimateMs, 1_500)
     }
 
+    func testLatePreparingCannotDisplaceAdmittedDelivery() {
+        var emitted: [String] = []
+        let feedback = PreparedDeliveryFeedback { emitted.append($0["phase"] as! String) }
+        let input = request(identity())
+        feedback.begin(input)
+        feedback.preparing(requestID: UUID().uuidString, estimateMs: 2_000, baseline: 4)
+        feedback.advance(input, phase: "applying")
+        XCTAssertEqual(emitted, ["receiving", "applying"])
+    }
+
+    func testCompleteObjectiveCReceiptPropagatesV3Evidence() {
+        var last: [String: Any] = [:]
+        let feedback = PreparedDeliveryFeedback { last = $0 }
+        let input = request(identity())
+        feedback.begin(input)
+        feedback.finish(input, report: ["applied": true, "dynamic_replacements": 0,
+            "replacement_proof_version": 3, "complete_replacement_coverage": true,
+            "represented_replacements": 1, "refresh_acknowledged": true, "revision": 5])
+        XCTAssertEqual(last["phase"] as? String, "refreshed")
+        XCTAssertEqual(last["replacement_proof_version"] as? Int, 3)
+        XCTAssertEqual(last["complete_replacement_coverage"] as? Bool, true)
+        XCTAssertEqual(last["represented_replacements"] as? Int, 1)
+    }
+
+    func testBackgroundLoadWaitsForMatchingPresentedFrame() {
+        let returned = expectation(description: "ready to load after the matching frame")
+        let published = expectation(description: "pre-load event on the main thread")
+        let condition = NSLock()
+        var allowedToReturn = false
+        var sequence = 0
+        let input = request(identity())
+        let id = input["request_id"] as! String
+        let digest = input["patch_digest"] as! String
+        let feedback = PreparedDeliveryFeedback { event in
+            guard event["phase"] as? String == "applying" else { return }
+            XCTAssertTrue(Thread.isMainThread)
+            sequence = event["sequence"] as! Int
+            published.fulfill()
+            NotificationCenter.default.post(name: PreparedDeliveryFeedback.applyFramePresented, object: nil,
+                userInfo: ["request_id": UUID().uuidString, "patch_digest": digest, "sequence": sequence])
+            NotificationCenter.default.post(name: PreparedDeliveryFeedback.applyFramePresented, object: nil,
+                userInfo: ["request_id": id, "patch_digest": digest, "sequence": sequence - 1])
+        }
+        feedback.begin(input)
+        DispatchQueue.global().async {
+            feedback.presentBeforeLoad(input, timeout: .seconds(1))
+            condition.lock()
+            XCTAssertTrue(allowedToReturn)
+            condition.unlock()
+            returned.fulfill()
+        }
+        wait(for: [published], timeout: 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30)) {
+            condition.lock()
+            allowedToReturn = true
+            condition.unlock()
+            NotificationCenter.default.post(name: PreparedDeliveryFeedback.applyFramePresented, object: nil,
+                userInfo: ["request_id": id, "patch_digest": digest, "sequence": sequence])
+        }
+        wait(for: [returned], timeout: 0.5)
+    }
+
     func testForegroundRejectionProducesNoUpdateFailureOrSuccessBanner() {
         var events: [[String: Any]] = []
         let feedback = PreparedDeliveryFeedback { events.append($0) }

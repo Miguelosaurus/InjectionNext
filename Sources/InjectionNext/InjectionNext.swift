@@ -630,11 +630,41 @@ open class InjectionNext: SimpleSocket {
                     Self.applyGate.signal(); return
                 }
             }
-            if let prepared { PreparedDeliveryFeedback.shared.advance(prepared, phase: "applying") }
-            Reloader.injectionNumber += 1
-            log("Loading live patch \(URL(fileURLWithPath: dylib).lastPathComponent)")
-            if let (image, classes) = Reloader.injectionQueue
-                .sync(execute: { loader.loadAndPatch(in: dylib) }) {
+            if let prepared {
+                #if os(iOS)
+                PreparedDeliveryFeedback.shared.presentBeforeLoad(prepared)
+                #else
+                PreparedDeliveryFeedback.shared.advance(prepared, phase: "applying")
+                #endif
+            }
+            var preLoadFailure: String?
+            let loaded = Reloader.injectionQueue.sync { () -> (ImageSymbols, Reloader.ClassInfo)? in
+                if let prepared {
+                    let state = InjectionClientExecutionState() as? [String: Any] ?? [:]
+                    if Date().timeIntervalSince1970 * 1_000 >= (prepared["expires_at_ms"] as? Double ?? 0) {
+                        preLoadFailure = "PREPARED_REQUEST_EXPIRED"
+                    } else if PreparedReplacementProof.boolean(state["is_active"]) != true
+                        || PreparedReplacementProof.boolean(state["root_ready"]) != true {
+                        preLoadFailure = "PREPARED_WAITING_FOR_FOREGROUND"
+                    } else if PreparedReplacementProof.integer(state["root_revision"])
+                        != PreparedReplacementProof.integer(prepared["baseline_revision"]) {
+                        preLoadFailure = "PREPARED_BASELINE_MISMATCH"
+                    }
+                    guard preLoadFailure == nil else { return nil }
+                }
+                Reloader.injectionNumber += 1
+                log("Loading live patch \(URL(fileURLWithPath: dylib).lastPathComponent)")
+                return loader.loadAndPatch(in: dylib)
+            }
+            if let prepared, let preLoadFailure {
+                PreparedDeliveryLedger.shared.finish(request: prepared, identity: identity,
+                    report: ["succeeded": false, "applied": false, "refresh_acknowledged": false,
+                             "admission": preLoadFailure == "PREPARED_WAITING_FOR_FOREGROUND"
+                                ? "rejected-no-effect" : "rejected-before-load", "error_code": preLoadFailure])
+                Self.applyGate.signal()
+                return
+            }
+            if let (image, classes) = loaded {
                 log("Live patch loaded; refreshing instances")
                 if let tracing = getenv(INJECTION_TRACE_FRAMEWORKS) {
                     traceCalls(toFrameworks: String(cString: tracing),

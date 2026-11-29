@@ -29,6 +29,7 @@ enum PreparedPatchEvidence {
 final class PreparedDeliveryFeedback {
     static let shared = PreparedDeliveryFeedback()
     static let notification = Notification.Name("SWIFT_SIM_LIVE_DELIVERY_FEEDBACK")
+    static let applyFramePresented = Notification.Name("SWIFT_SIM_LIVE_APPLY_FRAME_PRESENTED")
     private struct Active {
         let requestID: String
         let digest: String
@@ -67,7 +68,9 @@ final class PreparedDeliveryFeedback {
     func preparing(requestID: String, estimateMs: Int, baseline: Int) {
         guard UUID(uuidString: requestID) != nil, (0...600_000).contains(estimateMs), baseline >= 0 else { return }
         lock.lock()
-        if let current = active, current.requestID == requestID, current.rank < 3 { lock.unlock(); return }
+        if let current = active, current.rank < 3 || current.requestID == requestID {
+            lock.unlock(); return
+        }
         active = Active(requestID: requestID, digest: String(repeating: "0", count: 64), baseline: baseline, rank: 0)
         var event = eventLocked(phase: "preparing", rank: 0, request: ["request_id": requestID, "patch_digest": String(repeating: "0", count: 64)])
         event?["estimate_ms"] = estimateMs
@@ -76,16 +79,41 @@ final class PreparedDeliveryFeedback {
     }
 
     func advance(_ request: [String: Any], phase: String) {
+        deliver(progressEvent(request, phase: phase))
+    }
+
+    private func progressEvent(_ request: [String: Any], phase: String) -> [String: Any]? {
         let rank: Int
         switch phase {
         case "applying": rank = 1
         case "waiting-for-refresh": rank = 2
-        default: return
+        default: return nil
         }
         lock.lock()
-        let event = eventLocked(phase: phase, rank: rank, request: request)
-        lock.unlock()
+        defer { lock.unlock() }
+        return eventLocked(phase: phase, rank: rank, request: request)
+    }
+
+    /// Give the phone a display turn before the main-thread dylib load.
+    /// A renderer can shorten this wait, but never authorize or prevent a load.
+    func presentBeforeLoad(_ request: [String: Any], timeout: DispatchTimeInterval = .milliseconds(250)) {
+        guard let event = progressEvent(request, phase: "applying") else { return }
+        guard !Thread.isMainThread, let id = event["request_id"] as? String,
+              let digest = event["patch_digest"] as? String, let sequence = event["sequence"] as? Int else {
+            deliver(event)
+            return
+        }
+        let ready = DispatchSemaphore(value: 0)
+        let center = NotificationCenter.default
+        let token = center.addObserver(forName: Self.applyFramePresented, object: nil, queue: nil) { notification in
+            guard notification.userInfo?["request_id"] as? String == id,
+                  notification.userInfo?["patch_digest"] as? String == digest,
+                  notification.userInfo?["sequence"] as? Int == sequence else { return }
+            ready.signal()
+        }
+        defer { center.removeObserver(token) }
         deliver(event)
+        _ = ready.wait(timeout: .now() + timeout)
     }
 
     func finish(_ request: [String: Any], report: [String: Any]) {
@@ -104,6 +132,11 @@ final class PreparedDeliveryFeedback {
         var event = eventLocked(phase: refreshed ? "refreshed" : "failed", rank: 3, request: request)
         event?["applied"] = report["applied"] as? Bool == true
         event?["dynamic_replacements"] = report["dynamic_replacements"] as? Int ?? 0
+        if report["replacement_proof_version"] as? Int == 3 {
+            event?["replacement_proof_version"] = 3
+            event?["complete_replacement_coverage"] = report["complete_replacement_coverage"] as? Bool == true
+            event?["represented_replacements"] = report["represented_replacements"] as? Int ?? 0
+        }
         event?["refresh_acknowledged"] = report["refresh_acknowledged"] as? Bool == true
         event?["revision"] = revision
         lock.unlock()
@@ -322,6 +355,7 @@ final class PreparedDeliveryLedger {
         result["client_identity"] = identity
         result["root_revision"] = result["root_revision"] ?? result["revision"] ?? 0
         result["refreshed"] = result["refresh_acknowledged"] as? Bool == true
+        if result["admission"] as? String == "rejected-no-effect" { entry.fencedAttempts.insert(entry.attemptID) }
         entry.report = result
         let callbacks = entry.callbacks
         entry.callbacks.removeAll()
