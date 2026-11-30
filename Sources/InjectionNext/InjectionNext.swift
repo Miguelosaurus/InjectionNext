@@ -67,7 +67,7 @@ open class InjectionNext: SimpleSocket {
             if negotiate { self.preparedDeliveryNegotiated = true }
             guard self.preparedDeliveryNegotiated else { return }
             let payload: [String: Any] = ["protocol": 1, "identity": self.clientIdentity(),
-                "capabilities": PreparedPatchEvidence.clientCapabilities]
+                "capabilities": ClientCapabilities.advertisement]
             guard let data = try? JSONSerialization.data(withJSONObject: payload),
                   let json = String(data: data, encoding: .utf8) else { return }
             _ = self.writeCommand(InjectionResponse.swiftSimClient.rawValue, with: json)

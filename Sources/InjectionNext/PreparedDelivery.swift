@@ -6,25 +6,6 @@ import CryptoKit
 /// replacement variable and may also emit a `TI` implementation variable. The
 /// linker can dead-strip the unused TI while retaining the active replacement.
 enum PreparedPatchEvidence {
-    #if os(iOS) && !targetEnvironment(simulator)
-    static let clientCapabilities = deviceClientCapabilities
-    #else
-    static let clientCapabilities = commonClientCapabilities
-    #endif
-    static let deviceClientCapabilities = commonClientCapabilities + ["foreground-install-v1"]
-    private static let commonClientCapabilities = [
-        "delivery-preparing-v1", "developer-input-v1", "prepared-delivery-v1", "reconnect-v1",
-        "receipt-v1", "replacement-proof-v2", "replacement-proof-v3", "developer-context-v1",
-        "developer-inspection-v1", "developer-frame-timing-v1", "developer-environment-v1",
-        "state-preserving-refresh-v1", "stateful-components-v1", "added-state-slots-v1",
-        "prepared-receipt-query-v1", "prepared-receipt-fence-v1",
-    ]
-
-    static func validClientCapabilities(_ value: Any?) -> Bool {
-        guard let capabilities = value as? [String], capabilities.count <= 64 else { return false }
-        return capabilities.allSatisfy { !$0.isEmpty && $0.utf8.count <= 128 }
-    }
-
     static func dynamicReplacementCount(in image: ImageSymbols) -> Int {
         // Original dynamically replaceable declarations have a Tx key as well
         // as a TX dispatch slot. They are not replacements loaded by this patch.

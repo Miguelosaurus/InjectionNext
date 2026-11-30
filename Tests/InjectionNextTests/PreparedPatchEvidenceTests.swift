@@ -4,22 +4,22 @@ import Darwin
 
 final class PreparedPatchEvidenceTests: XCTestCase {
     func testMacHandshakeAcceptsFullPhoneCapabilitiesAndKeepsWireBounds() {
-        let capabilities = PreparedPatchEvidence.deviceClientCapabilities
+        let capabilities = ClientCapabilities.deviceAdvertisement
         XCTAssertTrue(capabilities.contains("developer-frame-timing-v1"))
         XCTAssertTrue(capabilities.contains("foreground-install-v1"))
-        XCTAssertTrue(PreparedPatchEvidence.validClientCapabilities(capabilities))
-        XCTAssertTrue(PreparedPatchEvidence.validClientCapabilities(PreparedPatchEvidence.clientCapabilities))
-        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities(Array(repeating: "future-capability-v1", count: 65)))
-        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities([String(repeating: "a", count: 129)]))
-        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities([""]))
-        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities([1]))
+        XCTAssertTrue(ClientCapabilities.isValidAdvertisement(capabilities))
+        XCTAssertTrue(ClientCapabilities.isValidAdvertisement(ClientCapabilities.advertisement))
+        XCTAssertFalse(ClientCapabilities.isValidAdvertisement(Array(repeating: "future-capability-v1", count: 65)))
+        XCTAssertFalse(ClientCapabilities.isValidAdvertisement([String(repeating: "a", count: 129)]))
+        XCTAssertFalse(ClientCapabilities.isValidAdvertisement([""]))
+        XCTAssertFalse(ClientCapabilities.isValidAdvertisement([1]))
     }
 
     /// Compile and load a real replacement using the current toolchain. A
     /// fabricated symbol list would miss the TI/TX ABI difference that caused
     /// a visible phone edit to be reported as having no applied replacement.
     func testCurrentCompilerReplacementProducesAppliedReceiptAfterVisibleEffect() throws {
-        XCTAssertTrue(PreparedPatchEvidence.clientCapabilities.contains("replacement-proof-v2"))
+        XCTAssertTrue(ClientCapabilities.advertisement.contains("replacement-proof-v2"))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -88,7 +88,7 @@ final class PreparedPatchEvidenceTests: XCTestCase {
     }
 
     func testOriginalDynamicSlotsCannotMasqueradeAsLoadedReplacements() throws {
-        XCTAssertTrue(PreparedPatchEvidence.clientCapabilities.contains("stateful-components-v1"))
+        XCTAssertTrue(ClientCapabilities.advertisement.contains("stateful-components-v1"))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -442,7 +442,7 @@ class InjectionServer: SimpleSocket {
                       let metadata = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                       metadata["protocol"] as? Int == 1,
                       let identity = metadata["identity"] as? [String: Any],
-                      PreparedPatchEvidence.validClientCapabilities(metadata["capabilities"]),
+                      ClientCapabilities.isValidAdvertisement(metadata["capabilities"]),
                       ["bundle_id", "build_number", "executable_uuid", "debug_dylib_uuid", "process_nonce", "connection_nonce"].allSatisfy({ key in
                           guard let value = identity[key] as? String else { return false }
                           return value.utf8.count <= 256

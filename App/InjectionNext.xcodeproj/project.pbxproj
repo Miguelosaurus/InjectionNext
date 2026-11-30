@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        DCA300012F11000000000001 /* ClientCapabilities.swift in Engine Sources */ = {isa = PBXBuildFile; fileRef = DCA300002F11000000000001 /* ClientCapabilities.swift */; };
+        DCA300022F11000000000001 /* ClientCapabilities.swift in Client Sources */ = {isa = PBXBuildFile; fileRef = DCA300002F11000000000001 /* ClientCapabilities.swift */; };
         F01700032F11000000000001 /* DeveloperInstallIntent.swift in Client Sources */ = {isa = PBXBuildFile; fileRef = F01700052F11000000000001 /* DeveloperInstallIntent.swift */; };
         F01700042F11000000000001 /* DeveloperInstallIntent.swift in Engine Sources */ = {isa = PBXBuildFile; fileRef = F01700052F11000000000001 /* DeveloperInstallIntent.swift */; };
         F01700012F11000000000001 /* InstallRequestQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01700022F11000000000001 /* InstallRequestQueue.swift */; };
@@ -185,6 +187,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+        DCA300002F11000000000001 /* ClientCapabilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ClientCapabilities.swift; path = ../../Sources/InjectionNext/ClientCapabilities.swift; sourceTree = "<group>"; };
         F01700052F11000000000001 /* DeveloperInstallIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeveloperInstallIntent.swift; path = ../../Sources/InjectionNext/DeveloperInstallIntent.swift; sourceTree = "<group>"; };
         F01700022F11000000000001 /* InstallRequestQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallRequestQueue.swift; sourceTree = "<group>"; };
         DECA00042F11000000000001 /* DeveloperTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DeveloperTools.swift; path = ../../Sources/InjectionNext/DeveloperTools.swift; sourceTree = "<group>"; };
@@ -624,6 +627,7 @@
                 F01700052F11000000000001 /* DeveloperInstallIntent.swift */,
                 DECA00042F11000000000001 /* DeveloperTools.swift */,
                 DECA00062F11000000000001 /* DeveloperInput.swift */,
+                DCA300002F11000000000001 /* ClientCapabilities.swift */,
                 CAFE00002F08000000000001 /* PreparedDelivery.swift */,
                 CAFE00302F08000000000001 /* PreparedReplacementProof.swift */,
 				BBDD84532C4FEB16000F3124 /* TupleRegex.swift */,
@@ -908,6 +912,7 @@
 				CAFE00032F08000000000001 /* PreparedDeliveryEngine.swift in Sources */,
                 CAFE00322F08000000000001 /* PreparedReplacementProof.swift in Engine Sources */,
                 DECA00072F11000000000001 /* DeveloperInput.swift in Engine Sources */,
+                DCA300012F11000000000001 /* ClientCapabilities.swift in Engine Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -919,6 +924,7 @@
                 F01700032F11000000000001 /* DeveloperInstallIntent.swift in Client Sources */,
                 DECA00032F11000000000001 /* DeveloperTools.swift in Sources */,
                 DECA00052F11000000000001 /* DeveloperInput.swift in Sources */,
+                DCA300022F11000000000001 /* ClientCapabilities.swift in Client Sources */,
                 CAFE00012F08000000000001 /* PreparedDelivery.swift in Sources */,
                 CAFE00312F08000000000001 /* PreparedReplacementProof.swift in Client Sources */,
 				BB42F8E12EB626F100FDBBCC /* SwiftAspects.swift in Sources */,
