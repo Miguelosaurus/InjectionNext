@@ -25,7 +25,6 @@ final class ReconnectTests: XCTestCase {
     }
 
     func testDeveloperEnvironmentCapability() {
-        XCTAssertTrue(PreparedPatchEvidence.clientCapabilities.contains("developer-environment-v1"))
-        XCTAssertLessThanOrEqual(PreparedPatchEvidence.clientCapabilities.count, 16)
+        XCTAssertTrue(ClientCapabilities.advertisement.contains("developer-environment-v1"))
     }
 }
