@@ -2,6 +2,26 @@ import XCTest
 @testable import InjectionBundle
 
 final class DeveloperInputTests: XCTestCase {
+    func testFrameTimingOnlyAcceptsBoundedOperationsAndProjectsSamplesOnce() {
+        let trace = "00000000-0000-0000-0000-000000000001"
+        XCTAssertTrue(InjectionNext.validDeveloperTool("frame-timing-arm", value: trace + ":8"))
+        XCTAssertFalse(InjectionNext.validDeveloperTool("frame-timing-arm", value: trace + ":9"))
+        XCTAssertFalse(InjectionNext.validDeveloperTool("frame-timing-read", value: trace + ":8"))
+        XCTAssertTrue(InjectionNext.validDeveloperTool("frame-timing-read", value: trace))
+        let ledger = DeveloperToolLedger()
+        var result: [String: Any] = [:]
+        let operation = UUID().uuidString
+        XCTAssertTrue(ledger.begin(id: operation, tool: "frame-timing-read", value: trace) { result = $0 })
+        XCTAssertFalse(ledger.complete(id: operation, result: ["success": true, "state": "complete",
+            "trace_id": UUID().uuidString, "samples": [[1, 2, 3]]]))
+        XCTAssertTrue(ledger.complete(id: operation, result: ["success": true, "state": "complete",
+            "trace_id": trace, "samples": [[1, 2, 3]], "unexpected": "must not escape"]))
+        XCTAssertEqual(result["samples"] as? [[Int]], [[1, 2, 3]])
+        XCTAssertNil(result["unexpected"])
+        XCTAssertFalse(ledger.begin(id: operation, tool: "frame-timing-read", value: trace) { result = $0 })
+        XCTAssertNil(result["samples"])
+    }
+
     func testOnlyBoundedWellFormedInputIsAccepted() {
         XCTAssertTrue(DeveloperInput.valid(tool: "tap", value: "120,340.5"))
         XCTAssertTrue(DeveloperInput.valid(tool: "longpress", value: "120,340.5"))

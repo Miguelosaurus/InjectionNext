@@ -127,6 +127,23 @@ final class DeveloperToolLedger {
             }
             result["inspection"] = snapshot
         }
+        if success && DeveloperInput.frameTimingTools.contains(entry.tool) {
+            guard let state = input["state"] as? String,
+                  ["warming", "armed", "recording", "complete", "no-input", "interrupted"].contains(state),
+                  let traceID = input["trace_id"] as? String,
+                  traceID == entry.value?.split(separator: ":").first.map(String.init) else {
+                lock.unlock(); return false
+            }
+            result["state"] = state
+            result["trace_id"] = traceID
+            if state == "complete" {
+                guard let rows = input["samples"] as? [[Int]], rows.count <= 1024,
+                      rows.allSatisfy({ $0.count == 3 && $0.allSatisfy({ (0...10_000_000).contains($0) }) }) else {
+                    lock.unlock(); return false
+                }
+                result["samples"] = rows
+            }
+        }
         if !success {
             let code = input["error"] as? String ?? "DEVELOPER_TOOL_UNAVAILABLE"
             result["error"] = code.hasPrefix("DEVELOPER_") && code.utf8.count <= 80 ? code : "DEVELOPER_TOOL_UNAVAILABLE"
@@ -134,7 +151,7 @@ final class DeveloperToolLedger {
         let reply = entry.reply
         // Inspection content is ephemeral, including labels and input metadata.
         // Keep only a tiny duplicate tombstone; never accumulate snapshots here.
-        entry.result = entry.tool == "inspect" && success
+        entry.result = success && (entry.tool == "inspect" || result["samples"] != nil)
             ? ["success": false, "error": "DEVELOPER_INSPECTION_EXPIRED"] : result
         entry.reply = nil; entries[id] = entry
         lock.unlock()

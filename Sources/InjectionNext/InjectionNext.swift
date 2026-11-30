@@ -135,6 +135,7 @@ open class InjectionNext: SimpleSocket {
     static func validDeveloperTool(_ tool: String, value: String?) -> Bool {
         if tool == "delivery-preparing" { return DeliveryPreparing.parse(value) != nil }
         if DeveloperInput.tools.contains(tool) { return DeveloperInput.valid(tool: tool, value: value) }
+        if DeveloperInput.frameTimingTools.contains(tool) { return DeveloperInput.validFrameTiming(tool: tool, value: value) }
         return developerToolValues[tool]?.contains(value ?? "") ?? ["refresh", "inspect", "install"].contains(tool)
     }
 

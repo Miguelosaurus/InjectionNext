@@ -74,7 +74,9 @@ class InjectionServer: SimpleSocket {
             let matches = connected.compactMap { client -> (InjectionServer, [String: Any])? in
                 guard let metadata = client.swiftSimMetadata,
                       let identity = metadata["identity"] as? [String: Any],
-                      DeveloperReportStore.matches(identity, selector: selector) else { return nil }
+                      DeveloperReportStore.matches(identity, selector: selector),
+                      selector["peer_address"] == nil || (selector["peer_address"] as? String).map({ $0 == client.peerIPAddress() }) == true
+                else { return nil }
                 return (client, metadata)
             }
             return matches.count == 1 ? matches.first : nil

@@ -45,6 +45,7 @@ typedef union {
     };
     struct sockaddr_storage any;
     struct sockaddr_in ip4;
+    struct sockaddr_in6 ip6;
     struct sockaddr addr;
 } sockaddr_union;
 
@@ -192,6 +193,23 @@ static NSMutableDictionary<NSString *,NSNumber *> *lastSockets;
     setsockopt(socketFD, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
     setsockopt(socketFD, IPPROTO_TCP, TCP_KEEPCNT, &probes, sizeof(probes));
     return [[self alloc] initSocket:socketFD];
+}
+
+- (NSString *)peerIPAddress {
+    sockaddr_union address;
+    socklen_t length = sizeof address;
+    if (getpeername(clientSocket, &address.addr, &length) != 0) return nil;
+    char ip[INET6_ADDRSTRLEN];
+    const char *result = NULL;
+    if (address.addr.sa_family == AF_INET) {
+        result = inet_ntop(AF_INET, &address.ip4.sin_addr, ip, sizeof ip);
+    } else if (address.addr.sa_family == AF_INET6) {
+        const struct in6_addr *v6 = &address.ip6.sin6_addr;
+        result = IN6_IS_ADDR_V4MAPPED(v6)
+            ? inet_ntop(AF_INET, &v6->s6_addr[12], ip, sizeof ip)
+            : inet_ntop(AF_INET6, v6, ip, sizeof ip);
+    }
+    return result ? [NSString stringWithUTF8String:result] : nil;
 }
 
 - (void)disconnect {

@@ -1,0 +1,49 @@
+name: Swift Sim Engine
+
+on:
+  pull_request:
+    branches: [swift-sim-engine-0.5.12-feedback]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: InjectionNext
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: InjectionNext
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          submodules: recursive
+      - run: SWIFT_SIM_DISABLE_CLIENT_AUTOCONNECT=1 swift test --jobs 2
+      - run: |
+          xcodebuild build -project App/InjectionNext.xcodeproj -scheme InjectionNext \
+            -configuration Release -destination generic/platform=macOS -jobs 2 \
+            -derivedDataPath .build/ci-mac-app \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO
+      - name: Package the verified Mac engine
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/swift-sim-engine"
+          mkdir "$candidate"
+          bundle="$PWD/.build/ci-mac-app/Build/Products/Release/InjectionNext.app"
+          test "$(lipo -archs "$bundle/Contents/MacOS/InjectionNext")" = arm64
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$bundle/Contents/Info.plist")" = com.johnholdsworth.InjectionNext
+          codesign --force --deep --sign - "$bundle"
+          codesign --verify --deep --strict "$bundle"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "$candidate/swift-sim-engine-arm64-signed.zip"
+          git rev-parse HEAD > "$candidate/SOURCE_REVISION"
+          cd "$candidate"
+          shasum -a 256 swift-sim-engine-arm64-signed.zip > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-sim-engine-arm64
+          path: ${{ runner.temp }}/swift-sim-engine
+          if-no-files-found: error
+          retention-days: 7

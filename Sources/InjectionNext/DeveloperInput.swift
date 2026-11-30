@@ -15,6 +15,16 @@ enum DeveloperInput {
     case type(String)
 
     static let tools: Set<String> = ["tap", "longpress", "swipe", "type"]
+    static let frameTimingTools: Set<String> = ["frame-timing-arm", "frame-timing-read"]
+
+    static func validFrameTiming(tool: String, value: String?) -> Bool {
+        guard let value, value.utf8.count <= 38 else { return false }
+        let fields = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard let id = fields.first, id.count == 36, UUID(uuidString: String(id)) != nil else { return false }
+        if tool == "frame-timing-read" { return fields.count == 1 }
+        return tool == "frame-timing-arm" && fields.count == 2 && fields[1].utf8.count == 1
+            && (1...8).contains(Int(fields[1]) ?? 0)
+    }
 
     init?(tool: String, value: String?) {
         switch tool {
