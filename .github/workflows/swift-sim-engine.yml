@@ -1,0 +1,27 @@
+name: Swift Sim Engine
+
+on:
+  pull_request:
+    branches: [swift-sim-engine-0.5.12-feedback]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: InjectionNext
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          path: InjectionNext
+          persist-credentials: false
+          submodules: recursive
+      - run: SWIFT_SIM_DISABLE_CLIENT_AUTOCONNECT=1 swift test --jobs 2
+      - run: |
+          xcodebuild build -project App/InjectionNext.xcodeproj -scheme InjectionNext \
+            -configuration Release -destination generic/platform=macOS -jobs 2 \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO

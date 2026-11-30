@@ -28,6 +28,7 @@
 + (instancetype _Nullable)connectTo:(NSString *_Nonnull)address;
 + (instancetype _Nullable)connectTo:(NSString *_Nonnull)address timeout:(NSTimeInterval)timeout;
 - (void)disconnect;
+- (NSString *_Nullable)peerIPAddress;
 + (BOOL)parseV4Address:(NSString *_Nonnull)address into:(struct sockaddr_storage *_Nonnull)serverAddr;
 
 + (void)multicastServe:(const char *_Nonnull)multicast port:(const char *_Nonnull)port;
