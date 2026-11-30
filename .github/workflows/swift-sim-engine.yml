@@ -2,7 +2,7 @@ name: Swift Sim Engine
 
 on:
   pull_request:
-    branches: [swift-sim-engine-0.5.12-feedback]
+    branches: [swift-sim-engine-0.5.12-feedback, swift-sim-engine-frame-timing]
 
 permissions:
   contents: read

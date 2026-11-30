@@ -3,6 +3,18 @@ import Darwin
 @testable import InjectionBundle
 
 final class PreparedPatchEvidenceTests: XCTestCase {
+    func testMacHandshakeAcceptsFullPhoneCapabilitiesAndKeepsWireBounds() {
+        let capabilities = PreparedPatchEvidence.deviceClientCapabilities
+        XCTAssertTrue(capabilities.contains("developer-frame-timing-v1"))
+        XCTAssertTrue(capabilities.contains("foreground-install-v1"))
+        XCTAssertTrue(PreparedPatchEvidence.validClientCapabilities(capabilities))
+        XCTAssertTrue(PreparedPatchEvidence.validClientCapabilities(PreparedPatchEvidence.clientCapabilities))
+        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities(Array(repeating: "future-capability-v1", count: 65)))
+        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities([String(repeating: "a", count: 129)]))
+        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities([""]))
+        XCTAssertFalse(PreparedPatchEvidence.validClientCapabilities([1]))
+    }
+
     /// Compile and load a real replacement using the current toolchain. A
     /// fabricated symbol list would miss the TI/TX ABI difference that caused
     /// a visible phone edit to be reported as having no applied replacement.

@@ -442,12 +442,15 @@ class InjectionServer: SimpleSocket {
                       let metadata = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                       metadata["protocol"] as? Int == 1,
                       let identity = metadata["identity"] as? [String: Any],
-                      let capabilities = metadata["capabilities"] as? [String], capabilities.count <= 16,
+                      PreparedPatchEvidence.validClientCapabilities(metadata["capabilities"]),
                       ["bundle_id", "build_number", "executable_uuid", "debug_dylib_uuid", "process_nonce", "connection_nonce"].allSatisfy({ key in
                           guard let value = identity[key] as? String else { return false }
                           return value.utf8.count <= 256
                       }), identity["is_active"] is Bool, identity["root_ready"] is Bool,
-                      let revision = identity["root_revision"] as? Int, revision >= 0 else { return }
+                      let revision = identity["root_revision"] as? Int, revision >= 0 else {
+                    error("Invalid Swift Sim client advertisement.")
+                    return
+                }
                 Self.clientQueue.sync { swiftSimMetadata = metadata }
                 ControlServer.wakeInstalls()
             case .detail:
