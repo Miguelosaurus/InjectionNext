@@ -919,8 +919,6 @@ open class InjectionNext: SimpleSocket {
         }
     }
 }
-#endif
-
 /// `<request-uuid>:<estimate-ms>:<baseline-revision>` from the Swift Sim helper.
 enum DeliveryPreparing {
     static func parse(_ value: String?) -> (requestID: String, estimateMs: Int, baseline: Int)? {
@@ -930,3 +928,4 @@ enum DeliveryPreparing {
         return (String(parts[0]), estimate, baseline)
     }
 }
+#endif
