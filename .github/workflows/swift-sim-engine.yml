@@ -21,6 +21,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
           submodules: recursive
+      - name: Compile the Release Swift package
+        run: swift build --configuration release --jobs 2
       - run: SWIFT_SIM_DISABLE_CLIENT_AUTOCONNECT=1 swift test --jobs 2
       - run: |
           xcodebuild build -project App/InjectionNext.xcodeproj -scheme InjectionNext \
